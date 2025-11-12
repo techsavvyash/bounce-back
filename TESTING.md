@@ -179,6 +179,17 @@ Open `coverage/lcov-report/index.html` in a browser to view detailed coverage.
 
 ## Troubleshooting
 
+### E2E Tests: "Page crashed" Errors
+
+If Playwright tests crash with "Page crashed" errors:
+- This occurs in containerized environments without GUI/system dependencies
+- **Solution 1**: Run tests locally with `npm run test:e2e`
+- **Solution 2**: Use Playwright's Docker image in CI: `mcr.microsoft.com/playwright:v1.56.1-noble`
+- **Solution 3**: Install system dependencies with `npx playwright install-deps chromium`
+- See `E2E_ENVIRONMENT.md` for detailed solutions
+
+The E2E tests are properly written and will work in environments with proper dependencies.
+
 ### ESM Module Issues
 
 If you encounter "Unexpected token 'export'" errors:
