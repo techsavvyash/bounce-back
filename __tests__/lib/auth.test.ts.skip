@@ -1,0 +1,119 @@
+/**
+ * @jest-environment node
+ */
+
+import { createSession, getSession, deleteSession } from '@/lib/auth';
+import { cookies } from 'next/headers';
+import { SignJWT, jwtVerify } from 'jose';
+
+// Mock next/headers
+jest.mock('next/headers', () => ({
+  cookies: jest.fn(),
+}));
+
+describe('Auth Functions', () => {
+  let mockCookieStore: any;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCookieStore = {
+      set: jest.fn(),
+      get: jest.fn(),
+      delete: jest.fn(),
+    };
+    (cookies as jest.Mock).mockResolvedValue(mockCookieStore);
+  });
+
+  describe('createSession', () => {
+    it('should create a session with correct user data', async () => {
+      await createSession('user123', 'testuser');
+
+      expect(mockCookieStore.set).toHaveBeenCalledTimes(1);
+      expect(mockCookieStore.set).toHaveBeenCalledWith(
+        'session',
+        expect.any(String),
+        expect.objectContaining({
+          httpOnly: true,
+          sameSite: 'lax',
+          path: '/',
+        })
+      );
+    });
+
+    it('should set cookie with expiration time', async () => {
+      await createSession('user123', 'testuser');
+
+      const setCall = mockCookieStore.set.mock.calls[0];
+      const cookieOptions = setCall[2];
+
+      expect(cookieOptions.expires).toBeInstanceOf(Date);
+      // Should expire in about 7 days
+      const expiresIn = cookieOptions.expires.getTime() - Date.now();
+      expect(expiresIn).toBeGreaterThan(6 * 24 * 60 * 60 * 1000); // > 6 days
+      expect(expiresIn).toBeLessThan(8 * 24 * 60 * 60 * 1000); // < 8 days
+    });
+  });
+
+  describe('getSession', () => {
+    it('should return session payload for valid token', async () => {
+      const secret = new TextEncoder().encode('your-secret-key-change-in-production');
+      const token = await new SignJWT({ userId: 'user123', username: 'testuser' })
+        .setProtectedHeader({ alg: 'HS256' })
+        .setIssuedAt()
+        .setExpirationTime('7d')
+        .sign(secret);
+
+      mockCookieStore.get.mockReturnValue({ value: token });
+
+      const session = await getSession();
+
+      expect(session).toBeDefined();
+      expect(session?.userId).toBe('user123');
+      expect(session?.username).toBe('testuser');
+      expect(session?.expiresAt).toBeInstanceOf(Date);
+    });
+
+    it('should return null when no token exists', async () => {
+      mockCookieStore.get.mockReturnValue(undefined);
+
+      const session = await getSession();
+
+      expect(session).toBeNull();
+    });
+
+    it('should return null for invalid token', async () => {
+      mockCookieStore.get.mockReturnValue({ value: 'invalid-token' });
+
+      const session = await getSession();
+
+      expect(session).toBeNull();
+    });
+
+    it('should return null for expired token', async () => {
+      const secret = new TextEncoder().encode('your-secret-key-change-in-production');
+      const expiredToken = await new SignJWT({ userId: 'user123', username: 'testuser' })
+        .setProtectedHeader({ alg: 'HS256' })
+        .setIssuedAt()
+        .setExpirationTime('0s') // Expired immediately
+        .sign(secret);
+
+      mockCookieStore.get.mockReturnValue({ value: expiredToken });
+
+      // Wait a bit to ensure token is expired
+      await new Promise(resolve => setTimeout(resolve, 100));
+
+      const session = await getSession();
+
+      expect(session).toBeNull();
+    });
+  });
+
+  describe('deleteSession', () => {
+    it('should delete session cookie', async () => {
+      await deleteSession();
+
+      expect(mockCookieStore.delete).toHaveBeenCalledTimes(1);
+      expect(mockCookieStore.delete).toHaveBeenCalledWith('session');
+    });
+  });
+});
