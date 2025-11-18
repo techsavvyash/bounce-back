@@ -20,7 +20,7 @@ A personal accountability tracking app inspired by [nodaysoff.run](https://noday
 - **Styling**: Tailwind CSS
 - **UI Components**: ShadCN UI
 - **Authentication**: JWT with jose
-- **Data Storage**: JSON file-based (easy to migrate to a database)
+- **Database**: Supabase (PostgreSQL)
 - **Date Handling**: date-fns
 
 ## Getting Started
@@ -29,6 +29,7 @@ A personal accountability tracking app inspired by [nodaysoff.run](https://noday
 
 - Node.js 18+ installed
 - npm or yarn package manager
+- A Supabase account (free tier is fine) - [Sign up here](https://supabase.com)
 
 ### Installation
 
@@ -43,12 +44,35 @@ cd bounce-back
 npm install
 ```
 
-3. Run the development server:
+3. Set up Supabase:
+   - Create a new project at [https://supabase.com](https://supabase.com)
+   - Go to the SQL Editor and run the schema from `supabase/schema.sql`
+   - Get your API credentials from Settings → API
+
+4. Create a `.env.local` file (copy from `.env.example`):
+```bash
+cp .env.example .env.local
+```
+
+5. Add your environment variables to `.env.local`:
+```bash
+NEXT_PUBLIC_SUPABASE_URL=your-supabase-url
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+JWT_SECRET=your-jwt-secret
+```
+
+Generate a secure JWT_SECRET:
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+6. Run the development server:
 ```bash
 npm run dev
 ```
 
-4. Open [http://localhost:3000](http://localhost:3000) in your browser
+7. Open [http://localhost:3000](http://localhost:3000) in your browser
 
 ### Building for Production
 
@@ -56,6 +80,8 @@ npm run dev
 npm run build
 npm start
 ```
+
+For deploying to Vercel with Supabase, see the comprehensive [DEPLOYMENT.md](./DEPLOYMENT.md) guide.
 
 ## Usage
 
@@ -121,40 +147,65 @@ bounce-back/
 │   └── StatsDisplay.tsx
 ├── lib/
 │   ├── auth.ts          # Authentication utilities
-│   ├── db.ts            # Database functions
+│   ├── db.ts            # Database functions (Supabase)
+│   ├── supabase.ts      # Supabase client
 │   └── utils.ts         # Helper utilities
 ├── types/
 │   └── index.ts         # TypeScript type definitions
-└── data/                # JSON data storage (created at runtime)
-    ├── users.json
-    └── activities.json
+├── supabase/
+│   └── schema.sql       # Database schema
+├── __tests__/           # Unit tests
+│   └── lib/
+│       └── db.test.ts
+└── e2e/                 # End-to-end tests
+    ├── auth.spec.ts
+    └── activities.spec.ts
 ```
 
 ## Configuration
 
-### JWT Secret
+### Environment Variables
 
-For production, set a strong JWT secret:
+All required environment variables are documented in `.env.example`:
 
+- `NEXT_PUBLIC_SUPABASE_URL`: Your Supabase project URL
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY`: Supabase anonymous/public key
+- `SUPABASE_SERVICE_ROLE_KEY`: Supabase service role key (secret!)
+- `JWT_SECRET`: Secret key for JWT token signing
+
+For local development, create a `.env.local` file with these variables.
+
+For production deployment to Vercel, see [DEPLOYMENT.md](./DEPLOYMENT.md) for detailed instructions.
+
+### Database
+
+The app uses Supabase (PostgreSQL) for data storage. The database schema is in `supabase/schema.sql` and includes:
+
+- `users` table: User accounts and profiles
+- `activities` table: Activity logs with streaks and stats
+- Row Level Security (RLS) policies
+- Indexes for optimal performance
+
+## Testing
+
+This project includes comprehensive tests:
+
+- **Unit Tests**: Jest + React Testing Library
+- **E2E Tests**: Playwright
+
+Run tests:
 ```bash
-export JWT_SECRET="your-secure-secret-here"
+# Unit tests
+npm test
+
+# E2E tests
+npm run test:e2e
+
+# All tests
+npm run test:all
 ```
 
-Or add it to your `.env.local` file:
-
-```
-JWT_SECRET=your-secure-secret-here
-```
-
-### Data Storage
-
-The app currently uses JSON files in the `data/` directory. For production, consider migrating to:
-- PostgreSQL
-- MongoDB
-- SQLite
-- Any other database of your choice
-
-The database layer is abstracted in `lib/db.ts`, making migration straightforward.
+See [TESTING.md](./TESTING.md) for detailed testing documentation.
 
 ## Features to Add
 

@@ -1,159 +1,291 @@
 import { User, Activity, Streak, Stats } from '@/types';
-import { promises as fs } from 'fs';
-import path from 'path';
+import { supabaseAdmin } from './supabase';
 import crypto from 'crypto';
-
-const DATA_DIR = path.join(process.cwd(), 'data');
-const USERS_FILE = path.join(DATA_DIR, 'users.json');
-const ACTIVITIES_FILE = path.join(DATA_DIR, 'activities.json');
-
-// Ensure data directory exists
-async function ensureDataDir() {
-  try {
-    await fs.access(DATA_DIR);
-  } catch {
-    await fs.mkdir(DATA_DIR, { recursive: true });
-  }
-}
-
-// Initialize files if they don't exist
-async function initFile(filePath: string, defaultData: any) {
-  try {
-    await fs.access(filePath);
-  } catch {
-    await fs.writeFile(filePath, JSON.stringify(defaultData, null, 2));
-  }
-}
 
 // Hash password
 export function hashPassword(password: string): string {
   return crypto.createHash('sha256').update(password).digest('hex');
 }
 
-// Read users
+// Get all users (admin function, use sparingly)
 export async function getUsers(): Promise<User[]> {
-  await ensureDataDir();
-  await initFile(USERS_FILE, []);
-  const data = await fs.readFile(USERS_FILE, 'utf-8');
-  return JSON.parse(data);
-}
+  const { data, error } = await supabaseAdmin
+    .from('users')
+    .select('*')
+    .order('created_at', { ascending: false });
 
-// Write users
-async function writeUsers(users: User[]): Promise<void> {
-  await ensureDataDir();
-  await fs.writeFile(USERS_FILE, JSON.stringify(users, null, 2));
+  if (error) throw error;
+
+  return (data || []).map((user: any) => ({
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    password: user.password,
+    createdAt: user.created_at,
+    bio: user.bio,
+    goals: user.goals,
+  }));
 }
 
 // Get user by username
 export async function getUserByUsername(username: string): Promise<User | null> {
-  const users = await getUsers();
-  return users.find(u => u.username === username) || null;
+  const { data, error } = await supabaseAdmin
+    .from('users')
+    .select('*')
+    .eq('username', username)
+    .single();
+
+  if (error) {
+    if (error.code === 'PGRST116') return null; // Not found
+    throw error;
+  }
+
+  return {
+    id: data.id,
+    username: data.username,
+    email: data.email,
+    password: data.password,
+    createdAt: data.created_at,
+    bio: data.bio,
+    goals: data.goals,
+  };
 }
 
 // Get user by ID
 export async function getUserById(id: string): Promise<User | null> {
-  const users = await getUsers();
-  return users.find(u => u.id === id) || null;
+  const { data, error } = await supabaseAdmin
+    .from('users')
+    .select('*')
+    .eq('id', id)
+    .single();
+
+  if (error) {
+    if (error.code === 'PGRST116') return null; // Not found
+    throw error;
+  }
+
+  return {
+    id: data.id,
+    username: data.username,
+    email: data.email,
+    password: data.password,
+    createdAt: data.created_at,
+    bio: data.bio,
+    goals: data.goals,
+  };
 }
 
 // Create user
 export async function createUser(username: string, email: string, password: string): Promise<User> {
-  const users = await getUsers();
-
   // Check if username already exists
-  if (users.some(u => u.username === username)) {
+  const existing = await getUserByUsername(username);
+  if (existing) {
     throw new Error('Username already exists');
   }
 
-  const user: User = {
-    id: crypto.randomUUID(),
-    username,
-    email,
-    password: hashPassword(password),
-    createdAt: new Date().toISOString(),
-  };
+  const { data, error } = await supabaseAdmin
+    .from('users')
+    .insert([
+      {
+        username,
+        email,
+        password: hashPassword(password),
+      },
+    ])
+    .select()
+    .single();
 
-  users.push(user);
-  await writeUsers(users);
-  return user;
+  if (error) throw error;
+
+  return {
+    id: data.id,
+    username: data.username,
+    email: data.email,
+    password: data.password,
+    createdAt: data.created_at,
+    bio: data.bio,
+    goals: data.goals,
+  };
 }
 
 // Update user
 export async function updateUser(userId: string, updates: Partial<User>): Promise<User> {
-  const users = await getUsers();
-  const index = users.findIndex(u => u.id === userId);
+  const updateData: any = {};
 
-  if (index === -1) {
-    throw new Error('User not found');
-  }
+  if (updates.bio !== undefined) updateData.bio = updates.bio;
+  if (updates.goals !== undefined) updateData.goals = updates.goals;
+  if (updates.email !== undefined) updateData.email = updates.email;
+  if (updates.password !== undefined) updateData.password = updates.password;
 
-  users[index] = { ...users[index], ...updates };
-  await writeUsers(users);
-  return users[index];
+  const { data, error } = await supabaseAdmin
+    .from('users')
+    .update(updateData)
+    .eq('id', userId)
+    .select()
+    .single();
+
+  if (error) throw error;
+
+  return {
+    id: data.id,
+    username: data.username,
+    email: data.email,
+    password: data.password,
+    createdAt: data.created_at,
+    bio: data.bio,
+    goals: data.goals,
+  };
 }
 
-// Read activities
+// Get all activities (admin function)
 export async function getActivities(): Promise<Activity[]> {
-  await ensureDataDir();
-  await initFile(ACTIVITIES_FILE, []);
-  const data = await fs.readFile(ACTIVITIES_FILE, 'utf-8');
-  return JSON.parse(data);
-}
+  const { data, error } = await supabaseAdmin
+    .from('activities')
+    .select('*')
+    .order('date', { ascending: false });
 
-// Write activities
-async function writeActivities(activities: Activity[]): Promise<void> {
-  await ensureDataDir();
-  await fs.writeFile(ACTIVITIES_FILE, JSON.stringify(activities, null, 2));
+  if (error) throw error;
+
+  return (data || []).map((activity: any) => ({
+    id: activity.id,
+    userId: activity.user_id,
+    date: activity.date,
+    title: activity.title,
+    description: activity.description,
+    category: activity.category,
+    completed: activity.completed,
+    duration: activity.duration,
+    notes: activity.notes,
+    createdAt: activity.created_at,
+  }));
 }
 
 // Get activities by user ID
 export async function getActivitiesByUserId(userId: string): Promise<Activity[]> {
-  const activities = await getActivities();
-  return activities.filter(a => a.userId === userId).sort((a, b) =>
-    new Date(b.date).getTime() - new Date(a.date).getTime()
-  );
+  const { data, error } = await supabaseAdmin
+    .from('activities')
+    .select('*')
+    .eq('user_id', userId)
+    .order('date', { ascending: false });
+
+  if (error) throw error;
+
+  return (data || []).map((activity: any) => ({
+    id: activity.id,
+    userId: activity.user_id,
+    date: activity.date,
+    title: activity.title,
+    description: activity.description,
+    category: activity.category,
+    completed: activity.completed,
+    duration: activity.duration,
+    notes: activity.notes,
+    createdAt: activity.created_at,
+  }));
 }
 
 // Get activities by user ID and date
 export async function getActivitiesByDate(userId: string, date: string): Promise<Activity[]> {
-  const activities = await getActivities();
-  return activities.filter(a => a.userId === userId && a.date === date);
+  const { data, error } = await supabaseAdmin
+    .from('activities')
+    .select('*')
+    .eq('user_id', userId)
+    .eq('date', date);
+
+  if (error) throw error;
+
+  return (data || []).map((activity: any) => ({
+    id: activity.id,
+    userId: activity.user_id,
+    date: activity.date,
+    title: activity.title,
+    description: activity.description,
+    category: activity.category,
+    completed: activity.completed,
+    duration: activity.duration,
+    notes: activity.notes,
+    createdAt: activity.created_at,
+  }));
 }
 
 // Create activity
 export async function createActivity(activity: Omit<Activity, 'id' | 'createdAt'>): Promise<Activity> {
-  const activities = await getActivities();
+  const { data, error } = await supabaseAdmin
+    .from('activities')
+    .insert([
+      {
+        user_id: activity.userId,
+        date: activity.date,
+        title: activity.title,
+        description: activity.description,
+        category: activity.category,
+        completed: activity.completed,
+        duration: activity.duration,
+        notes: activity.notes,
+      },
+    ])
+    .select()
+    .single();
 
-  const newActivity: Activity = {
-    ...activity,
-    id: crypto.randomUUID(),
-    createdAt: new Date().toISOString(),
+  if (error) throw error;
+
+  return {
+    id: data.id,
+    userId: data.user_id,
+    date: data.date,
+    title: data.title,
+    description: data.description,
+    category: data.category,
+    completed: data.completed,
+    duration: data.duration,
+    notes: data.notes,
+    createdAt: data.created_at,
   };
-
-  activities.push(newActivity);
-  await writeActivities(activities);
-  return newActivity;
 }
 
 // Update activity
 export async function updateActivity(activityId: string, updates: Partial<Activity>): Promise<Activity> {
-  const activities = await getActivities();
-  const index = activities.findIndex(a => a.id === activityId);
+  const updateData: any = {};
 
-  if (index === -1) {
-    throw new Error('Activity not found');
-  }
+  if (updates.title !== undefined) updateData.title = updates.title;
+  if (updates.description !== undefined) updateData.description = updates.description;
+  if (updates.category !== undefined) updateData.category = updates.category;
+  if (updates.completed !== undefined) updateData.completed = updates.completed;
+  if (updates.duration !== undefined) updateData.duration = updates.duration;
+  if (updates.notes !== undefined) updateData.notes = updates.notes;
+  if (updates.date !== undefined) updateData.date = updates.date;
 
-  activities[index] = { ...activities[index], ...updates };
-  await writeActivities(activities);
-  return activities[index];
+  const { data, error } = await supabaseAdmin
+    .from('activities')
+    .update(updateData)
+    .eq('id', activityId)
+    .select()
+    .single();
+
+  if (error) throw error;
+
+  return {
+    id: data.id,
+    userId: data.user_id,
+    date: data.date,
+    title: data.title,
+    description: data.description,
+    category: data.category,
+    completed: data.completed,
+    duration: data.duration,
+    notes: data.notes,
+    createdAt: data.created_at,
+  };
 }
 
 // Delete activity
 export async function deleteActivity(activityId: string): Promise<void> {
-  const activities = await getActivities();
-  const filtered = activities.filter(a => a.id !== activityId);
-  await writeActivities(filtered);
+  const { error } = await supabaseAdmin
+    .from('activities')
+    .delete()
+    .eq('id', activityId);
+
+  if (error) throw error;
 }
 
 // Calculate streak for a user
